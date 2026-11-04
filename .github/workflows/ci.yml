@@ -1,0 +1,97 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NEXT_TELEMETRY_DISABLED: 1
+
+jobs:
+  quality:
+    name: Lint, typecheck & unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @nexcart/shared build
+      - run: pnpm format:check
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test
+
+  api-e2e:
+    name: API e2e (PostgreSQL)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: nexcart
+          POSTGRES_PASSWORD: nexcart
+          POSTGRES_DB: nexcart
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U nexcart"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgres://nexcart:nexcart@localhost:5432/nexcart
+      NODE_ENV: test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @nexcart/shared build
+      - name: Run migrations
+        run: pnpm --filter @nexcart/api migration:run
+      - name: Migration revert/re-apply check
+        run: |
+          pnpm --filter @nexcart/api migration:revert
+          pnpm --filter @nexcart/api migration:run
+      - run: pnpm --filter @nexcart/api seed
+      - run: pnpm --filter @nexcart/api test:e2e
+
+  build:
+    name: Build API & web
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @nexcart/shared build
+      - run: pnpm --filter @nexcart/api build
+      - run: pnpm --filter @nexcart/web build
+
+  mobile:
+    name: Mobile bundle (Android)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @nexcart/shared build
+      - name: Export JS bundle
+        working-directory: apps/mobile
+        run: npx expo export --platform android --output-dir dist
