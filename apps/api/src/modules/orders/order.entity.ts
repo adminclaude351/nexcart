@@ -63,7 +63,8 @@ export class Order {
   @Column({ name: 'shipping_address', type: 'jsonb' })
   shippingAddress: ShippingAddressSnapshot;
 
-  @Index()
+  /** One order per payment; the partial unique index is the last line of defence for NEX-257. */
+  @Index('uq_orders_payment_id', { unique: true, where: '"payment_id" IS NOT NULL' })
   @Column({ name: 'payment_id', type: 'uuid', nullable: true })
   paymentId: string | null;
 
