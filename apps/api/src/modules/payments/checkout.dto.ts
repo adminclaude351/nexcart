@@ -1,5 +1,13 @@
 import { Type } from 'class-transformer';
-import { IsEmail, IsOptional, IsString, Length, MaxLength, ValidateNested } from 'class-validator';
+import {
+  IsEmail,
+  IsOptional,
+  IsString,
+  IsUUID,
+  Length,
+  MaxLength,
+  ValidateNested,
+} from 'class-validator';
 
 export class ShippingAddressDto {
   @IsString() @MaxLength(120) recipientName: string;
@@ -19,4 +27,9 @@ export class CheckoutDto {
   @ValidateNested()
   @Type(() => ShippingAddressDto)
   shippingAddress: ShippingAddressDto;
+
+  /** One-click checkout with a saved card (NEX-108). Signed-in users only. */
+  @IsOptional()
+  @IsUUID()
+  savedCardId?: string;
 }

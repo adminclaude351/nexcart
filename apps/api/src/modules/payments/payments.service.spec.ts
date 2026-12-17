@@ -30,6 +30,7 @@ describe('PaymentsService webhook', () => {
     orders as never,
     {} as never,
     new ConfigService({ payments: { webhookSecret: SECRET } }),
+    {} as never,
   );
 
   beforeEach(() => jest.clearAllMocks());

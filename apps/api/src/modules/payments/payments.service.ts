@@ -16,6 +16,7 @@ import { CheckoutDto } from './checkout.dto';
 import { GatewayEvent, PaymentGateway } from './gateway/payment-gateway';
 import { verifySignature } from './gateway/signature';
 import { Payment } from './payment.entity';
+import { SavedCardsService } from './saved-cards.service';
 import { shippingFor } from './shipping';
 
 @Injectable()
@@ -29,6 +30,7 @@ export class PaymentsService {
     private readonly orders: OrdersService,
     private readonly gateway: PaymentGateway,
     private readonly config: ConfigService,
+    private readonly savedCards: SavedCardsService,
   ) {}
 
   async checkout(user: AuthUser | undefined, owner: CartOwner, dto: CheckoutDto) {
@@ -57,8 +59,15 @@ export class PaymentsService {
     };
     const amountMinor = view.totalMinor + draft.shippingMinor;
 
+    let savedCardToken: string | undefined;
+    if (dto.savedCardId) {
+      if (!user) throw new BadRequestException('Sign in to pay with a saved card');
+      savedCardToken = await this.savedCards.tokenFor(user.id, dto.savedCardId);
+    }
+
     const intent = await this.gateway.createIntent(amountMinor, draft.currency, {
       cartId: cart.id,
+      ...(savedCardToken ? { paymentMethod: savedCardToken, confirm: 'true' } : {}),
     });
     const payment = await this.payments.save(
       this.payments.create({
@@ -76,6 +85,7 @@ export class PaymentsService {
       intentId: intent.id,
       clientSecret: intent.clientSecret,
       amountMinor,
+      oneClick: !!savedCardToken,
     };
   }
 
