@@ -12,6 +12,7 @@ import { CartModule } from './modules/cart/cart.module';
 import { CatalogModule } from './modules/catalog/catalog.module';
 import { OrdersModule } from './modules/orders/orders.module';
 import { PaymentsModule } from './modules/payments/payments.module';
+import { PayoutsModule } from './modules/payouts/payouts.module';
 import { UsersModule } from './modules/users/users.module';
 import { VendorsModule } from './modules/vendors/vendors.module';
 
@@ -36,6 +37,7 @@ import { VendorsModule } from './modules/vendors/vendors.module';
     CartModule,
     OrdersModule,
     PaymentsModule,
+    PayoutsModule,
     AdminModule,
   ],
   controllers: [HealthController],
