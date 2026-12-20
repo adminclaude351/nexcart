@@ -66,6 +66,33 @@ describe('CartService', () => {
     expect(view.totalMinor).toBe(90000);
   });
 
+  it('does not add the discount twice when the same coupon is applied again (NEX-259)', async () => {
+    coupons.findOne.mockResolvedValue({
+      id: 'c1',
+      code: 'WELCOME10',
+      type: 'percent',
+      value: 1000,
+      minSubtotalMinor: 0,
+      maxDiscountMinor: null,
+      usageLimit: null,
+      usedCount: 0,
+      expiresAt: null,
+      isActive: true,
+    });
+    await service.applyCoupon({ userId: 'user-1' }, 'WELCOME10');
+    const view = await service.applyCoupon({ userId: 'user-1' }, 'WELCOME10');
+
+    expect(view.discountMinor).toBe(10000);
+    expect(coupons.increment).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects a second, different coupon', async () => {
+    cart.couponCode = 'WELCOME10';
+    await expect(service.applyCoupon({ userId: 'user-1' }, 'FLAT200')).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+  });
+
   it('rejects expired coupons', async () => {
     coupons.findOne.mockResolvedValue({
       id: 'c1',

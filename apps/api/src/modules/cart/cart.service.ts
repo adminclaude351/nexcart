@@ -84,6 +84,12 @@ export class CartService {
   async applyCoupon(owner: CartOwner, rawCode: string) {
     const cart = await this.getOrCreate(owner);
     const code = rawCode.trim().toUpperCase();
+    // NEX-259: a double-click sent two requests and the discount was added twice.
+    if (cart.couponCode === code) return this.toView(cart);
+    if (cart.couponCode) {
+      throw new BadRequestException('Remove the applied coupon before using another one');
+    }
+
     const coupon = await this.coupons.findOne({ where: { code, isActive: true } });
     if (!coupon) throw new BadRequestException('Coupon not found');
     if (coupon.expiresAt && coupon.expiresAt.getTime() < Date.now()) {

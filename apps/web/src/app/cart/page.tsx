@@ -8,6 +8,7 @@ import { useCart } from '@/lib/useCart';
 export default function CartPage() {
   const { cart, error, mutate } = useCart();
   const [code, setCode] = useState('');
+  const [applying, setApplying] = useState(false);
 
   if (!cart) return <p className="muted">{error ?? 'Loading cart…'}</p>;
   if (!cart.lines.length) {
@@ -21,9 +22,15 @@ export default function CartPage() {
     );
   }
 
-  const applyCoupon = (e: React.FormEvent) => {
+  const applyCoupon = async (e: React.FormEvent) => {
     e.preventDefault();
-    void mutate('/cart/coupon', { method: 'POST', body: JSON.stringify({ code }) });
+    if (applying) return;
+    setApplying(true);
+    try {
+      await mutate('/cart/coupon', { method: 'POST', body: JSON.stringify({ code }) });
+    } finally {
+      setApplying(false);
+    }
   };
 
   return (
@@ -78,8 +85,8 @@ export default function CartPage() {
             onChange={(e) => setCode(e.target.value.toUpperCase())}
             aria-label="Coupon code"
           />
-          <button className="btn secondary" disabled={!code}>
-            Apply
+          <button className="btn secondary" disabled={!code || applying}>
+            {applying ? 'Applying…' : 'Apply'}
           </button>
         </form>
         {cart.couponCode && (
