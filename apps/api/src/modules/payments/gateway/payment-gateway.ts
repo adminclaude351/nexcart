@@ -12,7 +12,18 @@ export interface GatewayEvent {
   data: { intentId: string; amountMinor: number };
 }
 
+export interface VaultedCard {
+  token: string;
+  brand: string;
+  last4: string;
+  expMonth: number;
+  expYear: number;
+}
+
 export abstract class PaymentGateway {
+  /** Exchange a one-time card nonce from the client SDK for a reusable vault token. */
+  abstract vaultCard(customerRef: string, cardNonce: string): Promise<VaultedCard>;
+
   abstract createIntent(
     amountMinor: number,
     currency: string,
