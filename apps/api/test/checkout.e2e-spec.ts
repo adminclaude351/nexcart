@@ -78,6 +78,12 @@ describe('Checkout flow (e2e)', () => {
       .send({ intentId: checkout.body.intentId, amountMinor: checkout.body.amountMinor })
       .expect(200);
 
+    // Gateway redelivery (NEX-257): a second capture for the same intent must not create another order.
+    await http
+      .post('/api/v1/payments/dev/simulate-capture')
+      .send({ intentId: checkout.body.intentId, amountMinor: checkout.body.amountMinor })
+      .expect(200);
+
     const orders = await http.get('/api/v1/orders').set(auth).expect(200);
     expect(orders.body).toHaveLength(1);
     expect(orders.body[0].status).toBe('paid');

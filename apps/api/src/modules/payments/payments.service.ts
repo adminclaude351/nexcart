@@ -7,7 +7,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, Repository } from 'typeorm';
+import { DataSource, EntityManager, Repository } from 'typeorm';
 import type { AuthUser } from '../../common/decorators/current-user.decorator';
 import { Cart } from '../cart/cart.entity';
 import { CartOwner, CartService } from '../cart/cart.service';
@@ -16,6 +16,7 @@ import { CheckoutDto } from './checkout.dto';
 import { GatewayEvent, PaymentGateway } from './gateway/payment-gateway';
 import { verifySignature } from './gateway/signature';
 import { Payment } from './payment.entity';
+import { ProcessedWebhookEvent } from './processed-webhook-event.entity';
 import { shippingFor } from './shipping';
 
 @Injectable()
@@ -80,8 +81,9 @@ export class PaymentsService {
   }
 
   /**
-   * Gateway webhook. The gateway retries on any non-2xx and may deliver the same event
-   * more than once.
+   * Gateway webhook. The gateway retries on any non-2xx and may deliver the same event more than
+   * once, sometimes concurrently. Each event id is recorded in the same transaction as its side
+   * effects, so a redelivery is acknowledged without being processed again (NEX-257).
    */
   async handleWebhook(
     rawBody: Buffer | undefined,
@@ -93,31 +95,56 @@ export class PaymentsService {
     }
     const event = JSON.parse(rawBody.toString('utf8')) as GatewayEvent;
 
-    switch (event.type) {
-      case 'payment.captured':
-        await this.onCaptured(event);
-        break;
-      case 'payment.failed':
-        await this.payments.update({ intentId: event.data.intentId }, { status: 'failed' });
-        break;
-      default:
-        this.logger.log(`Ignoring webhook event ${event.type}`);
-    }
+    await this.dataSource.transaction(async (tx) => {
+      const inserted = await tx
+        .createQueryBuilder()
+        .insert()
+        .into(ProcessedWebhookEvent)
+        .values({ eventId: event.id, type: event.type })
+        .orIgnore()
+        .returning('event_id')
+        .execute();
+      if (!inserted.raw.length) {
+        this.logger.log(`Duplicate webhook ${event.id} (${event.type}) ignored`);
+        return;
+      }
+
+      switch (event.type) {
+        case 'payment.captured':
+          await this.onCaptured(tx, event);
+          break;
+        case 'payment.failed':
+          await tx.update(
+            Payment,
+            { intentId: event.data.intentId, status: 'created' },
+            { status: 'failed' },
+          );
+          break;
+        default:
+          this.logger.log(`Ignoring webhook event ${event.type}`);
+      }
+    });
     return { received: true };
   }
 
-  private async onCaptured(event: GatewayEvent): Promise<void> {
-    const payment = await this.payments.findOne({ where: { intentId: event.data.intentId } });
+  private async onCaptured(tx: EntityManager, event: GatewayEvent): Promise<void> {
+    // Row lock: a second event for the same intent (different event id) waits here, then sees 'captured'.
+    const payment = await tx.findOne(Payment, {
+      where: { intentId: event.data.intentId },
+      lock: { mode: 'pessimistic_write' },
+    });
     if (!payment) throw new NotFoundException(`Unknown payment intent ${event.data.intentId}`);
+    if (payment.status === 'captured') {
+      this.logger.log(`Payment ${payment.id} already captured, skipping order creation`);
+      return;
+    }
     if (event.data.amountMinor !== payment.amountMinor) {
       throw new BadRequestException('Captured amount does not match payment');
     }
 
-    await this.dataSource.transaction(async (tx) => {
-      const order = await this.orders.createPaidOrder(tx, payment.checkoutSnapshot, payment.id);
-      await tx.update(Payment, { id: payment.id }, { status: 'captured' });
-      await tx.update(Cart, { id: payment.cartId }, { status: 'converted' });
-      this.logger.log(`Order ${order.number} created for payment ${payment.id}`);
-    });
+    const order = await this.orders.createPaidOrder(tx, payment.checkoutSnapshot, payment.id);
+    await tx.update(Payment, { id: payment.id }, { status: 'captured' });
+    await tx.update(Cart, { id: payment.cartId }, { status: 'converted' });
+    this.logger.log(`Order ${order.number} created for payment ${payment.id}`);
   }
 }
